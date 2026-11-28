@@ -124,7 +124,7 @@ impl Widget for &mut Player {
 
         let list = List::new(tracks)
             .highlight_symbol("▶️")
-            .block(Block::bordered().title(title));
+            .block(Block::bordered());
 
         StatefulWidget::render(list, area, buf, &mut self.tracks_state);
     }

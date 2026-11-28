@@ -80,7 +80,7 @@ impl Widget for &mut Collection {
             .collect::<Vec<String>>();
 
         let list = List::new(album_titles)
-            .block(Block::bordered().title("Albums"))
+            .block(Block::bordered())
             .highlight_symbol(">");
 
         StatefulWidget::render(list, area, buf, &mut self.album_state);

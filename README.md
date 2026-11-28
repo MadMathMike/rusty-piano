@@ -35,6 +35,7 @@ Demo video (intentionally no audio): [rusty-piano-demo.webm](https://github.com/
   - [x] Use refresh token to init bandcamp client
   - [ ] Add logout to clear stored refresh token
 - [ ] Switch from horizontal split to tabbed display
+  - [x] Switch from split view to tabs
   - [ ] Bandcamp tab
     - [ ] Collapse collection with bandcamp
     - [ ] Album display should switch from list to grid (resizeable?)

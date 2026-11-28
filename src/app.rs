@@ -9,13 +9,20 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Alignment, Constraint, Direction, Layout};
 use ratatui::prelude::*;
 use ratatui::text::Line;
-use ratatui::widgets::Widget;
+use ratatui::widgets::{Tabs, Widget};
 use rodio::OutputStream;
 use std::sync::mpsc::{self, Sender, TryRecvError};
 use tokio::runtime::Runtime;
 
+#[derive(Clone)]
+enum Tab {
+    Bandcamp,
+    Player,
+}
+
 pub struct App {
     pub exit: bool,
+    tab: Tab,
     channel: (mpsc::Sender<Event>, mpsc::Receiver<Event>),
     collection: Collection,
     // TODO: should the collection just have the download manager? Probably...
@@ -37,6 +44,7 @@ impl App {
 
         App {
             exit: false,
+            tab: Tab::Bandcamp,
             collection,
             download_manager,
             channel,
@@ -67,17 +75,21 @@ impl App {
             .alignment(Alignment::Center)
             .render(header, buf);
 
-        let [left, right] = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints(vec![Constraint::Percentage(50), Constraint::Percentage(50)])
-            .areas(body);
+        let [tabs, main] =
+            Layout::vertical(vec![Constraint::Length(1), Constraint::Fill(1)]).areas(body);
 
-        Widget::render(&mut self.collection, left, buf);
+        Tabs::new(["bandcamp", "player"])
+            .highlight_style(Style::default().underlined())
+            .select(self.tab.clone() as usize)
+            .render(tabs, buf);
 
-        Widget::render(&mut self.player, right, buf);
+        match self.tab {
+            Tab::Bandcamp => Widget::render(&mut self.collection, main, buf),
+            Tab::Player => Widget::render(&mut self.player, main, buf),
+        }
 
         Line::from(
-                "'↑/↓' select album | '↵' download/play album | '␣' play/pause | '←/→' switch track | 'q' quit",
+                "'tab' switch tabs | '↑/↓' select album | '↵' download/play album | '␣' play/pause | '←/→' switch track | 'q' quit",
             )
             .alignment(Alignment::Center)
             .render(footer, buf);
@@ -117,6 +129,12 @@ impl App {
         }
 
         match key.code {
+            KeyCode::Tab => {
+                self.tab = match self.tab {
+                    Tab::Bandcamp => Tab::Player,
+                    Tab::Player => Tab::Bandcamp,
+                }
+            }
             KeyCode::Enter => {
                 if let Some(album) = self
                     .collection
