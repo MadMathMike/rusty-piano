@@ -112,6 +112,7 @@ impl App {
                 }
             },
             // TODO: consider letting the player have its own thread that tries to play the next track when appropriate
+            // Or probably there should be a "track finished" event that gets sent to the channel
             Err(TryRecvError::Empty) => self.player.try_play_next_track()?,
             Err(_) => self.exit = true,
         }

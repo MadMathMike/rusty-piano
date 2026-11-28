@@ -14,7 +14,7 @@ static X_BANDCAMP_DM: &str = "X-Bandcamp-Dm";
 const BANDCAMP_CLIENT_ID: &str = "134";
 const BANDCAMP_CLIENT_SECRET: &str = "1myK12VeCL3dWl9o/ncV2VyUUbOJuNPVJK6bZZJxHvk=";
 
-pub struct BandCampClient {
+pub struct BandcampClient {
     client: Client,
     access_token: String,
     refresh_token: String,
@@ -36,7 +36,7 @@ fn build_default_client() -> Result<Client> {
     Ok(client)
 }
 
-impl BandCampClient {
+impl BandcampClient {
     pub fn refresh_token(&self) -> &str {
         &self.refresh_token
     }

@@ -1,6 +1,6 @@
 use anyhow::Result;
 use rodio::OutputStreamBuilder;
-use rusty_piano::bandcamp::{BandCampClient, Item};
+use rusty_piano::bandcamp::{BandcampClient, Item};
 use rusty_piano::json_l::{read_lines_buf, write_lines_buf};
 use rusty_piano::{app::*, secrets};
 use std::fs::File;
@@ -14,7 +14,7 @@ fn main() -> Result<()> {
     const REFRESH_TOKEN_KEY: &str = "bandcamp-refresh-token";
     let bandcamp_client = {
         if let Ok(token) = secrets::retrieve(REFRESH_TOKEN_KEY) {
-            match BandCampClient::refresh(token) {
+            match BandcampClient::refresh(token) {
                 Ok(bandcamp_client) => bandcamp_client,
                 Err(_) => login()?,
             }
@@ -74,7 +74,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn login() -> Result<BandCampClient> {
+fn login() -> Result<BandcampClient> {
     let mut client = None;
     while client.is_none() {
         println!("Bandcamp username:");
@@ -85,7 +85,7 @@ fn login() -> Result<BandCampClient> {
         println!("Password:");
         let password = rpassword::read_password()?;
 
-        match BandCampClient::login(&username, &password) {
+        match BandcampClient::login(&username, &password) {
             Ok(c) => client = Some(c),
             Err(err) => println!("{err:?}"),
         }
@@ -95,7 +95,7 @@ fn login() -> Result<BandCampClient> {
 }
 
 fn cache_collection(
-    client: &BandCampClient,
+    client: &BandcampClient,
     collection_path: &Path,
     page_size: usize,
 ) -> Result<Vec<Item>> {
