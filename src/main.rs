@@ -1,6 +1,6 @@
 use anyhow::Result;
 use rodio::OutputStreamBuilder;
-use rusty_piano::bandcamp::{BandcampClient, Item};
+use rusty_piano::bandcamp::{BandcampClient, Item, RefreshToken};
 use rusty_piano::json_l::{read_lines_buf, write_lines_buf};
 use rusty_piano::{app::*, secrets};
 use std::fs::File;
@@ -12,9 +12,9 @@ use std::time::Duration;
 
 fn main() -> Result<()> {
     const REFRESH_TOKEN_KEY: &str = "bandcamp-refresh-token";
-    let bandcamp_client = {
+    let (bandcamp_client, refresh_token) = {
         if let Ok(token) = secrets::retrieve(REFRESH_TOKEN_KEY) {
-            match BandcampClient::refresh(token) {
+            match BandcampClient::from_refresh_token(&token) {
                 Ok(bandcamp_client) => bandcamp_client,
                 Err(_) => login()?,
             }
@@ -23,7 +23,7 @@ fn main() -> Result<()> {
         }
     };
 
-    secrets::store(REFRESH_TOKEN_KEY, bandcamp_client.refresh_token())?;
+    secrets::store(REFRESH_TOKEN_KEY, refresh_token.as_ref())?;
     let collection_path = PathBuf::from_str("collection.jsonl")?;
 
     let collection = match File::open(&collection_path) {
@@ -74,7 +74,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn login() -> Result<BandcampClient> {
+fn login() -> Result<(BandcampClient, RefreshToken)> {
     let mut client = None;
     while client.is_none() {
         println!("Bandcamp username:");
@@ -85,7 +85,7 @@ fn login() -> Result<BandcampClient> {
         println!("Password:");
         let password = rpassword::read_password()?;
 
-        match BandcampClient::login(&username, &password) {
+        match BandcampClient::from_credentials(&username, &password) {
             Ok(c) => client = Some(c),
             Err(err) => println!("{err:?}"),
         }
@@ -101,7 +101,7 @@ fn cache_collection(
 ) -> Result<Vec<Item>> {
     print!("Caching collection... ");
     std::io::stdout().flush()?;
-    let items = client.get_entire_collection(page_size)?;
+    let items = client.get_collection(page_size)?;
     println!("Done!");
 
     let file = File::create(&collection_path)?;
