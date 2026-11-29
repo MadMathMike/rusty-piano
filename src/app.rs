@@ -135,6 +135,7 @@ impl App {
                 // TODO: For now, all key presses should get passed to the open tab,
                 // but we'll change that later for certain global actions
                 // e.g., KeyCode::Char(' ') => self.player.toggle_playback(),
+                // e.g., KeyCode::Char('q') => self.exit = true,
                 match self.tab {
                     Tab::Bandcamp => {
                         if let Some(action) = self.bandcamp.handle_key_event(key) {

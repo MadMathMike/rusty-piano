@@ -107,38 +107,36 @@ impl BandcampClient {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct CollectionResponse {
     pub items: Vec<Item>,
 }
 
-// TODO: remove or comment out unneeded fields
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
 pub struct Item {
-    pub tralbum_type: String,
+    // pub tralbum_type: String,
     pub tralbum_id: u32,
-    pub sale_item_type: String,
+    // pub sale_item_type: String,
     pub title: String,
     pub tracks: Vec<Track>,
     pub band_info: BandInfo,
     pub token: String,
 }
 
-// TODO: remove or comment out unneeded fields (e.g., track_id)
-#[derive(Debug, Deserialize, Serialize, Clone)]
+#[derive(Deserialize, Serialize)]
 pub struct Track {
-    pub track_id: u32,
+    // pub track_id: u32,
     pub title: String,
     pub hq_audio_url: String,
     pub track_number: u8,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
 pub struct BandInfo {
-    pub band_id: u32,
+    // pub band_id: u32,
     pub name: String,
-    pub bio: String,
-    pub page_url: String,
+    // pub bio: String,
+    // pub page_url: String,
 }
 
 #[derive(PartialEq, Clone)]
