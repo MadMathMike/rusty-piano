@@ -1,4 +1,5 @@
 use anyhow::Result;
+use crossterm::event::KeyCode;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, List, ListState, StatefulWidget, Widget};
 use rodio::{Decoder, OutputStream, Sink};
@@ -32,6 +33,8 @@ impl Player {
     // which means if you download a new album to listen to because you
     // noticed the currently playing one stopped, the new album doesn't
     // auto play when it is finished downloading
+    //
+    // TODO: I don't think play_if_empty needs to be returning a result... 🤔
     pub fn play_if_empty(&mut self, album: Album) -> Result<()> {
         match self.album {
             None => self.play(album),
@@ -57,7 +60,7 @@ impl Player {
         }
     }
 
-    pub fn play_next_track(&mut self) -> Result<()> {
+    fn play_next_track(&mut self) -> Result<()> {
         if self.album.is_some() {
             let current_index = self.tracks_state.selected();
             let track_index = current_index.map_or(0, |i| i + 1);
@@ -70,7 +73,7 @@ impl Player {
 
     // Plays the next track iff a track is not currently loaded
     // A paused track is still considered loaded
-    pub fn try_play_next_track(&mut self) -> Result<()> {
+    fn try_play_next_track(&mut self) -> Result<()> {
         match self.sink.empty() {
             true => self.play_next_track(),
             false => Ok(()),
@@ -89,6 +92,18 @@ impl Player {
         }
 
         Ok(())
+    }
+
+    pub fn handle_key_event(&mut self, key: crossterm::event::KeyEvent) {
+        match key.code {
+            KeyCode::Left => {
+                self.play_previous_track();
+            }
+            KeyCode::Right => {
+                self.play_next_track();
+            }
+            _ => {}
+        }
     }
 }
 

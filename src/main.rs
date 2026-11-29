@@ -11,6 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 fn main() -> Result<()> {
+    // TODO: All this refresh token stuff and collection caching needs to move into bandcamp
     const REFRESH_TOKEN_KEY: &str = "bandcamp-refresh-token";
     let (bandcamp_client, refresh_token) = {
         if let Ok(token) = secrets::retrieve(REFRESH_TOKEN_KEY) {
@@ -44,7 +45,8 @@ fn main() -> Result<()> {
         .enable_all()
         .build()
         .unwrap();
-    let mut app = App::new(collection, &stream_handle, download_runtime);
+    // let mut app = App::new(collection, &stream_handle, download_runtime);
+    let mut app = App::new(&stream_handle, download_runtime);
 
     let ui_thread_mpsc_tx = app.clone_sender();
 

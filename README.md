@@ -3,7 +3,6 @@ A terminal app (built with Rust) that can play collected albums from your ~~Pand
 
 Demo video (intentionally no audio): [rusty-piano-demo.webm](https://github.com/user-attachments/assets/4a68b114-abe4-4961-905b-30d96d353154)
 
-
 # v0.7
 - [x] Play local mp3 on default media output device
 - [x] Authenticate with ~~Pandora~~ Bandcamp API
@@ -12,8 +11,7 @@ Demo video (intentionally no audio): [rusty-piano-demo.webm](https://github.com/
 - [x] Play single song from album
 - [x] Pull down (and cache?) entire collection (must use paging)
 - [x] Play songs from album consecutively
-- [x] Add download all functionality
-  - [x] ~Not like this... 😞~ We did it with tokio! 😀
+- [x] Add download all functionality (hidden)
 - [x] UI: Download state
   - [x] Show when album is downloaded
   - [x] Show when album is downloading
@@ -37,7 +35,7 @@ Demo video (intentionally no audio): [rusty-piano-demo.webm](https://github.com/
 - [ ] Switch from horizontal split to tabbed display
   - [x] Switch from split view to tabs
   - [ ] Bandcamp tab
-    - [ ] Collapse collection with bandcamp
+    - [x] Collapse collection with bandcamp
     - [ ] Album display should switch from list to grid (resizeable?)
     - [ ] Supports login modal
     - [ ] Supports playback if auth fails but local collection is initialized

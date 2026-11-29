@@ -1,5 +1,4 @@
-use crate::bandcamp::Item;
-use crate::collection::{Album, Collection};
+use crate::bandcamp::Bandcamp;
 use crate::download_manager::DownloadManager;
 use crate::events::Event;
 use crate::player::Player;
@@ -24,28 +23,22 @@ pub struct App {
     pub exit: bool,
     tab: Tab,
     channel: (mpsc::Sender<Event>, mpsc::Receiver<Event>),
-    collection: Collection,
-    // TODO: should the collection just have the download manager? Probably...
+    bandcamp: Bandcamp,
     download_manager: DownloadManager,
     player: Player,
     error: String,
 }
 
 impl App {
-    pub fn new(
-        bandcamp_items: Vec<Item>,
-        audio_output_stream: &OutputStream,
-        download_runtime: Runtime,
-    ) -> Self {
+    pub fn new(audio_output_stream: &OutputStream, download_runtime: Runtime) -> Self {
         let channel = mpsc::channel();
-        let collection = Collection::from_bandcamp_items(bandcamp_items);
         let download_manager = DownloadManager::new(channel.0.clone(), download_runtime);
         let player = Player::new(audio_output_stream);
 
         App {
             exit: false,
             tab: Tab::Bandcamp,
-            collection,
+            bandcamp: Bandcamp::new(),
             download_manager,
             channel,
             player,
@@ -83,14 +76,16 @@ impl App {
             .select(self.tab.clone() as usize)
             .render(tabs, buf);
 
+        let mut actions = vec!["'tab' switch tabs"];
+        actions.append(&mut self.bandcamp.actions());
+        actions.push("'ctrl+c' exit");
+
         match self.tab {
-            Tab::Bandcamp => Widget::render(&mut self.collection, main, buf),
+            Tab::Bandcamp => Widget::render(&mut self.bandcamp, main, buf),
             Tab::Player => Widget::render(&mut self.player, main, buf),
         }
 
-        Line::from(
-                "'tab' switch tabs | '↑/↓' select album | '↵' download/play album | '␣' play/pause | '←/→' switch track | 'q' quit",
-            )
+        Line::from(actions.join(" | "))
             .alignment(Alignment::Center)
             .render(footer, buf);
 
@@ -100,26 +95,26 @@ impl App {
     pub fn handle_next_event(&mut self) -> Result<()> {
         match self.channel.1.try_recv() {
             Ok(event) => match event {
-                Event::Input(key_event) => self.on_key_event(key_event)?,
+                Event::Input(key_event) => self.handle_key_event(key_event)?,
                 Event::AlbumDownloaded(id) => {
-                    if let Some(album) = self.collection.set_downloaded(id) {
-                        self.player.play_if_empty(album.into())?
+                    if let Some(album) = self.bandcamp.set_downloaded(id) {
+                        self.player.play_if_empty(album)?;
                     }
                 }
                 Event::AlbumDownLoadFailed(id, err) => {
+                    self.bandcamp.set_failed(id);
                     self.error = format!("{err:?}");
-                    self.collection.set_failed(id);
                 }
             },
             // TODO: consider letting the player have its own thread that tries to play the next track when appropriate
             // Or probably there should be a "track finished" event that gets sent to the channel
-            Err(TryRecvError::Empty) => self.player.try_play_next_track()?,
+            Err(TryRecvError::Empty) => {} //self.player.try_play_next_track()?,
             Err(_) => self.exit = true,
         }
         Ok(())
     }
 
-    fn on_key_event(&mut self, key: KeyEvent) -> Result<()> {
+    fn handle_key_event(&mut self, key: KeyEvent) -> Result<()> {
         if key.kind != KeyEventKind::Press {
             return Ok(());
         }
@@ -136,50 +131,28 @@ impl App {
                     Tab::Player => Tab::Bandcamp,
                 }
             }
-            KeyCode::Enter => {
-                if let Some(album) = self
-                    .collection
-                    .download_selected_album(&self.download_manager)
-                {
-                    self.player.play(album.into())?
+            _ => {
+                // TODO: For now, all key presses should get passed to the open tab,
+                // but we'll change that later for certain global actions
+                // e.g., KeyCode::Char(' ') => self.player.toggle_playback(),
+                match self.tab {
+                    Tab::Bandcamp => {
+                        if let Some(action) = self.bandcamp.handle_key_event(key) {
+                            match action {
+                                crate::bandcamp::Action::Play(album) => {
+                                    self.player.play_if_empty(album)?
+                                }
+                                crate::bandcamp::Action::Download { album_id, tracks } => {
+                                    self.download_manager.download(album_id, tracks)
+                                }
+                            }
+                        }
+                    }
+                    Tab::Player => self.player.handle_key_event(key),
                 }
             }
-            KeyCode::Up => {
-                self.collection.album_state.select_previous();
-            }
-            KeyCode::Down => {
-                self.collection.album_state.select_next();
-            }
-            KeyCode::Left => {
-                self.player.play_previous_track()?;
-            }
-            KeyCode::Right => {
-                self.player.play_next_track()?;
-            }
-            KeyCode::Char(' ') => self.player.toggle_playback(),
-            KeyCode::Char('d') => self.collection.download_all(&self.download_manager),
-            KeyCode::Char('q') => self.exit = true,
-            _ => (),
         };
 
         Ok(())
-    }
-}
-
-impl From<&Album> for crate::player::Album {
-    fn from(value: &Album) -> Self {
-        Self {
-            title: value.title.clone(),
-            tracks: value
-                .tracks
-                .iter()
-                .map(|track| crate::player::Track {
-                    number: track.number.clone(),
-                    title: track.title.clone(),
-                    file_path: track.file_path.clone(),
-                })
-                .collect(),
-            band_name: value.band_name.clone(),
-        }
     }
 }
