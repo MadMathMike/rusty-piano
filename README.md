@@ -38,7 +38,7 @@ Demo video (intentionally no audio): [rusty-piano-demo.webm](https://github.com/
     - [x] Collapse collection with bandcamp
     - [ ] Album display should switch from list to grid (resizeable?)
     - [ ] Supports login modal
-    - [ ] Supports playback if auth fails but local collection is initialized
+    - [x] Supports playback if auth fails but local collection is initialized
     - [ ] Support refresh collection action
       - [ ] Doesn't remove downloaded albums
   - [ ] Player tab
