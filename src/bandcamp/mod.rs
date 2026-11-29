@@ -140,7 +140,7 @@ pub struct BandInfo {
 }
 
 #[derive(PartialEq, Clone)]
-enum DownloadStatus {
+enum DownloadState {
     NotDownloaded,
     Downloading,
     Downloaded,
@@ -155,18 +155,17 @@ pub enum Action {
     },
 }
 
-struct LocalState {
-    download_state: DownloadStatus,
+struct ItemViewModel {
+    item: Item,
+    download_state: DownloadState,
 }
 
 pub struct Bandcamp {
     client: Option<BandcampClient>,
-    // TODO: combine these into one Vec<(Item, LocalState)>
-    collection: Vec<Item>,
-    collection_state: Vec<LocalState>,
+    collection: Vec<ItemViewModel>,
     album_state: ListState,
+    // TODO:
     // Bandcamp Client
-    // Items
     // Login modal
 }
 
@@ -174,29 +173,31 @@ impl Bandcamp {
     pub fn new() -> Self {
         let collection_path = PathBuf::from_str("collection.jsonl").unwrap();
 
-        let collection: Vec<Item> = match File::open(&collection_path) {
-            Ok(file) => read_lines_buf(file).unwrap(),
+        let collection: Vec<ItemViewModel> = match File::open(&collection_path) {
+            Ok(file) => read_lines_buf::<Item>(file)
+                .unwrap()
+                .into_iter()
+                .map(|item| {
+                    let track_paths = item
+                        .tracks
+                        .iter()
+                        .map(|track| to_file_path(&item, &track))
+                        .collect::<Vec<PathBuf>>();
+
+                    let download_state = if track_paths.iter().all(|t| t.exists()) {
+                        DownloadState::Downloaded
+                    } else {
+                        DownloadState::NotDownloaded
+                    };
+
+                    ItemViewModel {
+                        item,
+                        download_state,
+                    }
+                })
+                .collect(),
             Err(_) => vec![],
         };
-
-        let collection_state = collection
-            .iter()
-            .map(|item| {
-                let track_paths = item
-                    .tracks
-                    .iter()
-                    .map(|track| to_file_path(&item, &track))
-                    .collect::<Vec<PathBuf>>();
-
-                let download_state = if track_paths.iter().all(|t| t.exists()) {
-                    DownloadStatus::Downloaded
-                } else {
-                    DownloadStatus::NotDownloaded
-                };
-
-                LocalState { download_state }
-            })
-            .collect();
 
         let mut album_state = ListState::default();
 
@@ -207,7 +208,6 @@ impl Bandcamp {
         Bandcamp {
             client: None,
             collection,
-            collection_state,
             album_state,
         }
     }
@@ -238,12 +238,12 @@ impl Bandcamp {
             KeyCode::Enter => {
                 // TODO: will this panic when the collection is empty? Probably...
                 let selected = self.album_state.selected().unwrap();
-                let item = self.collection.get(selected).unwrap();
-                let local_state = self.collection_state.get_mut(selected).unwrap();
+                let item_view_model = self.collection.get_mut(selected).unwrap();
+                let item = &item_view_model.item;
 
-                match local_state.download_state {
-                    DownloadStatus::NotDownloaded => {
-                        local_state.download_state = DownloadStatus::Downloading;
+                match item_view_model.download_state {
+                    DownloadState::NotDownloaded => {
+                        item_view_model.download_state = DownloadState::Downloading;
                         Some(Action::Download {
                             album_id: item.tralbum_id,
                             tracks: item
@@ -255,9 +255,9 @@ impl Bandcamp {
                                 .collect(),
                         })
                     }
-                    DownloadStatus::Downloading => None,
-                    DownloadStatus::Downloaded => Some(Action::Play(item.into())),
-                    DownloadStatus::DownloadFailed => todo!("Prompt login refresh"),
+                    DownloadState::Downloading => None,
+                    DownloadState::Downloaded => Some(Action::Play((&item_view_model.item).into())),
+                    DownloadState::DownloadFailed => todo!("Prompt login refresh"),
                 }
             }
             KeyCode::Char('d') => todo!("download all that aren't downloaded"),
@@ -266,23 +266,23 @@ impl Bandcamp {
     }
 
     pub fn set_failed(&mut self, id: u32) {
-        if let Some(index) = self
+        if let Some(item_view_model) = self
             .collection
-            .iter()
-            .position(|album| album.tralbum_id == id)
+            .iter_mut()
+            .find(|item_view_model| item_view_model.item.tralbum_id == id)
         {
-            self.collection_state[index].download_state = DownloadStatus::DownloadFailed;
+            item_view_model.download_state = DownloadState::DownloadFailed;
         }
     }
 
     pub fn set_downloaded(&mut self, id: u32) -> Option<Album> {
-        if let Some(index) = self
+        if let Some(item_view_model) = self
             .collection
-            .iter()
-            .position(|album| album.tralbum_id == id)
+            .iter_mut()
+            .find(|item_view_model| item_view_model.item.tralbum_id == id)
         {
-            self.collection_state[index].download_state = DownloadStatus::Downloaded;
-            Some((&self.collection[index]).into())
+            item_view_model.download_state = DownloadState::Downloaded;
+            Some((&(item_view_model.item)).into())
         } else {
             None
         }
@@ -335,15 +335,14 @@ impl Widget for &mut Bandcamp {
         let album_titles = self
             .collection
             .iter()
-            .enumerate()
-            .map(|(index, album)| {
-                let icon = match self.collection_state.get(index).unwrap().download_state {
-                    DownloadStatus::NotDownloaded => '💾',
-                    DownloadStatus::Downloading => '⏳',
-                    DownloadStatus::Downloaded => '✅',
-                    DownloadStatus::DownloadFailed => '🚨',
+            .map(|item_view_models| {
+                let icon = match item_view_models.download_state {
+                    DownloadState::NotDownloaded => '💾',
+                    DownloadState::Downloading => '⏳',
+                    DownloadState::Downloaded => '✅',
+                    DownloadState::DownloadFailed => '🚨',
                 };
-                format!("{} {icon}", album.title.clone())
+                format!("{} {icon}", item_view_models.item.title.clone())
             })
             .collect::<Vec<String>>();
 
