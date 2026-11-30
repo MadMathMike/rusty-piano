@@ -2,6 +2,7 @@ use anyhow::Result;
 use rodio::OutputStreamBuilder;
 use rusty_piano::app::App;
 use rusty_piano::download_manager::DownloadManager;
+use rusty_piano::events::Event;
 use rusty_piano::player::Player;
 use std::sync::mpsc;
 use std::thread;
@@ -16,6 +17,7 @@ fn main() -> Result<()> {
 
     // Sound gets killed when this is dropped, so it has to live as long as the whole app.
     let stream_handle = OutputStreamBuilder::open_default_stream()?;
+
     // In testing, 2 thread wasn't any faster than 1 threads
     // That could change with sufficient concurrent downloads,
     // but I kind of like the idea of limiting the number of threads.
@@ -30,15 +32,25 @@ fn main() -> Result<()> {
     let player = Player::new(&stream_handle);
     let mut app = App::new(download_manager, player);
 
-    let ui_thread_mpsc_tx = mpsc_tx.clone();
-
-    // TODO: error handling. If this input thread panics, how do I notify the main thread and exit the application?
+    // Note: intentionally moved the mpsc_tx variable into this thread since it is the
+    // last place that needs the sender. We won't want the main function to keep the
+    // sender alive.
     thread::spawn(move || {
         loop {
-            if let crossterm::event::Event::Key(key_event) = crossterm::event::read().unwrap() {
-                ui_thread_mpsc_tx
-                    .send(rusty_piano::events::Event::Input(key_event))
-                    .unwrap();
+            match crossterm::event::read() {
+                Ok(crossterm::event::Event::Key(key_event)) => {
+                    // is_err() will return true when the receiver is gone
+                    // which is a likely sign the app is exiting, and we're
+                    // okay to let this thread end
+                    if mpsc_tx.send(Event::Input(key_event)).is_err() {
+                        break;
+                    }
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    let _ = mpsc_tx.send(Event::InputError(err.into()));
+                    break;
+                }
             }
         }
     });

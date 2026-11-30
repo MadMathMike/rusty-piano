@@ -87,6 +87,7 @@ impl App {
     pub fn handle_event(&mut self, event: Event) -> Result<()> {
         match event {
             Event::Input(key_event) => self.handle_key_event(key_event)?,
+            Event::InputError(error) => return Err(error),
             Event::AlbumDownloaded(id) => {
                 if let Some(album) = self.bandcamp.set_downloaded(id) {
                     self.player.play_if_empty(album)?;

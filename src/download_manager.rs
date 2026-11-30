@@ -41,14 +41,12 @@ impl DownloadManager {
                 .into_iter()
                 .find(|result| result.is_err())
             {
-                notify
-                    .send(Event::AlbumDownLoadFailed(
-                        album_id,
-                        first_failure.err().unwrap(),
-                    ))
-                    .unwrap();
+                let _ = notify.send(Event::AlbumDownLoadFailed(
+                    album_id,
+                    first_failure.err().unwrap(),
+                ));
             } else {
-                notify.send(Event::AlbumDownloaded(album_id)).unwrap();
+                let _ = notify.send(Event::AlbumDownloaded(album_id));
             }
         });
     }
