@@ -125,6 +125,7 @@ impl App {
         }
 
         match key.code {
+            // TODO: should this work when the login modal is open?
             KeyCode::Tab => {
                 self.tab = match self.tab {
                     Tab::Bandcamp => Tab::Player,
@@ -140,9 +141,7 @@ impl App {
                     Tab::Bandcamp => {
                         if let Some(action) = self.bandcamp.handle_key_event(key) {
                             match action {
-                                crate::bandcamp::Action::Play(album) => {
-                                    self.player.play_if_empty(album)?
-                                }
+                                crate::bandcamp::Action::Play(album) => self.player.play(album)?,
                                 crate::bandcamp::Action::Download { album_id, tracks } => {
                                     self.download_manager.download(album_id, tracks)
                                 }
