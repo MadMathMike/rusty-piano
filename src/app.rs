@@ -9,9 +9,6 @@ use ratatui::layout::{Alignment, Constraint, Direction, Layout};
 use ratatui::prelude::*;
 use ratatui::text::Line;
 use ratatui::widgets::{Tabs, Widget};
-use rodio::OutputStream;
-use std::sync::mpsc::{self, Sender, TryRecvError};
-use tokio::runtime::Runtime;
 
 #[derive(Clone)]
 enum Tab {
@@ -22,7 +19,6 @@ enum Tab {
 pub struct App {
     pub exit: bool,
     tab: Tab,
-    channel: (mpsc::Sender<Event>, mpsc::Receiver<Event>),
     bandcamp: Bandcamp,
     download_manager: DownloadManager,
     player: Player,
@@ -30,24 +26,15 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(audio_output_stream: &OutputStream, download_runtime: Runtime) -> Self {
-        let channel = mpsc::channel();
-        let download_manager = DownloadManager::new(channel.0.clone(), download_runtime);
-        let player = Player::new(audio_output_stream);
-
+    pub fn new(download_manager: DownloadManager, player: Player) -> Self {
         App {
             exit: false,
             tab: Tab::Bandcamp,
             bandcamp: Bandcamp::new(),
             download_manager,
-            channel,
             player,
             error: "".to_owned(),
         }
-    }
-
-    pub fn clone_sender(&self) -> Sender<Event> {
-        self.channel.0.clone()
     }
 
     pub fn draw(&mut self, frame: &mut Frame) {
@@ -64,6 +51,7 @@ impl App {
             ])
             .areas(area);
 
+        // TODO: find a way to render "rusty piano" with underlines or something
         Line::from("'tab' switch tabs | rusty piano | 'ctrl+c' exit")
             .alignment(Alignment::Center)
             .render(header, buf);
@@ -96,24 +84,18 @@ impl App {
         Line::from(self.error.clone()).render(error, buf);
     }
 
-    pub fn handle_next_event(&mut self) -> Result<()> {
-        match self.channel.1.try_recv() {
-            Ok(event) => match event {
-                Event::Input(key_event) => self.handle_key_event(key_event)?,
-                Event::AlbumDownloaded(id) => {
-                    if let Some(album) = self.bandcamp.set_downloaded(id) {
-                        self.player.play_if_empty(album)?;
-                    }
+    pub fn handle_event(&mut self, event: Event) -> Result<()> {
+        match event {
+            Event::Input(key_event) => self.handle_key_event(key_event)?,
+            Event::AlbumDownloaded(id) => {
+                if let Some(album) = self.bandcamp.set_downloaded(id) {
+                    self.player.play_if_empty(album)?;
                 }
-                Event::AlbumDownLoadFailed(id, err) => {
-                    self.bandcamp.set_failed(id);
-                    self.error = format!("{err:?}");
-                }
-            },
-            // TODO: consider letting the player have its own thread that tries to play the next track when appropriate
-            // Or probably there should be a "track finished" event that gets sent to the channel
-            Err(TryRecvError::Empty) => {} //self.player.try_play_next_track()?,
-            Err(_) => self.exit = true,
+            }
+            Event::AlbumDownLoadFailed(id, err) => {
+                self.bandcamp.set_failed(id);
+                self.error = format!("{err:?}");
+            }
         }
         Ok(())
     }

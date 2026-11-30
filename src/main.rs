@@ -1,8 +1,14 @@
 use anyhow::Result;
 use rodio::OutputStreamBuilder;
 use rusty_piano::app::App;
+use rusty_piano::download_manager::DownloadManager;
+use rusty_piano::player::Player;
+use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const TARGET_FPS: u64 = 30;
+const FRAME_TIME: Duration = Duration::from_nanos(1_000_000_000 / TARGET_FPS);
 
 fn main() -> Result<()> {
     // Puts the terminal in raw mode, which disables line buffering (so rip to ctrl+c response)
@@ -18,9 +24,13 @@ fn main() -> Result<()> {
         .enable_all()
         .build()
         .unwrap();
-    let mut app = App::new(&stream_handle, download_runtime);
 
-    let ui_thread_mpsc_tx = app.clone_sender();
+    let (mpsc_tx, mpsc_rx) = mpsc::channel();
+    let download_manager = DownloadManager::new(mpsc_tx.clone(), download_runtime);
+    let player = Player::new(&stream_handle);
+    let mut app = App::new(download_manager, player);
+
+    let ui_thread_mpsc_tx = mpsc_tx.clone();
 
     // TODO: error handling. If this input thread panics, how do I notify the main thread and exit the application?
     thread::spawn(move || {
@@ -33,13 +43,37 @@ fn main() -> Result<()> {
         }
     });
 
+    let mut next_frame_deadline = Instant::now();
+
     while !app.exit {
+        next_frame_deadline = (next_frame_deadline + FRAME_TIME).max(Instant::now());
+        // TODO: if this error is returned, ratatui::restore() is never called
         terminal.draw(|frame| app.draw(frame))?;
 
-        app.handle_next_event()?;
+        // A slow frame render can happen, so using a saturating duration to return
+        // Duration::ZERO let's us break from the loop early to draw the next frame.
+        let mut time_remaining = next_frame_deadline.saturating_duration_since(Instant::now());
 
-        // 16 milliseconds should yield about 60 FPS (assuming events are handled fast enough, of course)
-        thread::sleep(Duration::from_millis(16));
+        while !app.exit {
+            if time_remaining.is_zero() {
+                // Time's up! Stop processing events and draw a frame!
+                break;
+            }
+
+            match mpsc_rx.recv_timeout(time_remaining) {
+                Ok(event) => {
+                    // TODO: if this error is returned, ratatui::restore() is never called
+                    app.handle_event(event)?;
+
+                    time_remaining = next_frame_deadline.saturating_duration_since(Instant::now());
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    // Time's up! Stop processing events and draw a frame!
+                    break;
+                }
+                Err(_) => app.exit = true, // TODO: log error
+            }
+        }
     }
 
     // Returns the terminal back to normal mode

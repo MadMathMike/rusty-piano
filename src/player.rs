@@ -12,8 +12,8 @@ pub struct Player {
 }
 
 impl Player {
-    pub fn new(audio_output_stream: &OutputStream) -> Self {
-        let sink = Sink::connect_new(audio_output_stream.mixer());
+    pub fn new(output_stream: &OutputStream) -> Self {
+        let sink = Sink::connect_new(output_stream.mixer());
 
         Self {
             sink,

@@ -39,9 +39,6 @@ pub struct Bandcamp {
     client: Option<BandcampClient>,
     collection: Vec<ItemViewModel>,
     album_state: ListState,
-    // TODO:
-    // Bandcamp Client
-    // Login modal
 }
 
 impl Bandcamp {
@@ -144,6 +141,7 @@ impl Bandcamp {
                 }
             }
             KeyCode::Char('d') => todo!("download all that aren't downloaded"),
+            KeyCode::Char('l') => todo!("open login modal"),
             _ => None,
         }
     }
