@@ -88,11 +88,18 @@ impl Bandcamp {
         }
     }
 
+    // TODO: change this to an iter instead of a Vec
+    // Is there a "yield return" concept in Rust? 🤔
     pub fn actions(&self) -> Vec<&'static str> {
         let mut actions = Vec::new();
 
         if self.client.is_none() {
             actions.push("'l' login");
+        }
+
+        if !self.collection.is_empty() {
+            actions.push("'↑/↓' select album");
+            actions.push("'↵' play album")
         }
 
         actions

@@ -64,7 +64,7 @@ impl App {
             ])
             .areas(area);
 
-        Line::from("rusty piano")
+        Line::from("'tab' switch tabs | rusty piano | 'ctrl+c' exit")
             .alignment(Alignment::Center)
             .render(header, buf);
 
@@ -76,13 +76,17 @@ impl App {
             .select(self.tab.clone() as usize)
             .render(tabs, buf);
 
-        let mut actions = vec!["'tab' switch tabs"];
-        actions.append(&mut self.bandcamp.actions());
-        actions.push("'ctrl+c' exit");
+        let actions: Vec<&'static str>;
 
         match self.tab {
-            Tab::Bandcamp => Widget::render(&mut self.bandcamp, main, buf),
-            Tab::Player => Widget::render(&mut self.player, main, buf),
+            Tab::Bandcamp => {
+                actions = self.bandcamp.actions();
+                Widget::render(&mut self.bandcamp, main, buf);
+            }
+            Tab::Player => {
+                actions = self.player.actions();
+                Widget::render(&mut self.player, main, buf);
+            }
         }
 
         Line::from(actions.join(" | "))
