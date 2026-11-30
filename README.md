@@ -63,6 +63,9 @@ Demo video (intentionally no audio): [rusty-piano-demo.webm](https://github.com/
 - [ ] Integrate with Pandora
 
 # Lessons
+### Directories
+[directories crate](https://crates.io/crates/directories/6.0.0) provides platform specific local data directories. For linux, the bandcamp collection is being push in `~/.local/share/rusty-piano`
+
 ### Playback
 Tried playback provided via [playback-rs](https://crates.io/crates/playback-rs/0.4.4).
  - Seems to require libasound2-dev (Ubuntu only?)

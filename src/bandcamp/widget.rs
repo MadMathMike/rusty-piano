@@ -1,8 +1,7 @@
 use crossterm::event::KeyCode;
 use ratatui::widgets::{Block, List, ListState, StatefulWidget, Widget};
 use std::fs::File;
-use std::path::PathBuf;
-use std::str::FromStr;
+use std::path::{Path, PathBuf};
 
 use crate::bandcamp::api::*;
 use crate::json_l::read_lines_buf;
@@ -42,12 +41,21 @@ pub struct Bandcamp {
 }
 
 impl Bandcamp {
-    pub fn new() -> Self {
-        // TODO: this should be stored in some sort of app state directory
-        let collection_path = PathBuf::from_str("collection.jsonl").unwrap();
+    pub fn new(data_local_dir: &Path) -> Self {
+        // TODO: retain this collection path for writing to the collection later
+        let mut collection_path = PathBuf::from(data_local_dir);
+        collection_path.push("collection.jsonl");
 
         let collection: Vec<ItemViewModel> = match File::open(&collection_path) {
             Ok(file) => read_lines_buf::<Item>(file)
+                // TODO: address unwrap here.
+                // If the file is corrupted, users won't know how to fix the issue.
+                // The collection refresh mechanism (not yet built) might help with that,
+                // but we should at least log the error.
+                // Also, app launch will fail if the file is corrupted. `main` could
+                // load the collection and pass the collection in (as was done previously),
+                // but I'm not sure I want that responsbility in `main`. I kind of want the
+                // knowledge about that file's contents to stay within the bandcamp module.
                 .unwrap()
                 .into_iter()
                 .map(|item| {

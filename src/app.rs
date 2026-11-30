@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use crate::bandcamp::Bandcamp;
 use crate::download_manager::DownloadManager;
 use crate::events::Event;
@@ -26,11 +28,13 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(download_manager: DownloadManager, player: Player) -> Self {
+    // TODO: once other directories are in play (for music, for example), find a different way to construct
+    // objects like App. Not scalable to just pass more data directories.
+    pub fn new(download_manager: DownloadManager, player: Player, data_local_dir: PathBuf) -> Self {
         App {
             exit: false,
             tab: Tab::Bandcamp,
-            bandcamp: Bandcamp::new(),
+            bandcamp: Bandcamp::new(&data_local_dir),
             download_manager,
             player,
             error: "".to_owned(),

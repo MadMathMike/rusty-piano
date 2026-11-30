@@ -1,9 +1,11 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
+use directories::ProjectDirs;
 use rodio::OutputStreamBuilder;
 use rusty_piano::app::App;
 use rusty_piano::download_manager::DownloadManager;
 use rusty_piano::events::Event;
 use rusty_piano::player::Player;
+use std::fs;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -12,6 +14,13 @@ const TARGET_FPS: u64 = 30;
 const FRAME_TIME: Duration = Duration::from_nanos(1_000_000_000 / TARGET_FPS);
 
 fn main() -> Result<()> {
+    let project_dirs = ProjectDirs::from("dev", "rusty-piano", "rusty-piano")
+        .context("no valid home directory path could be retrieved from the operating system")?;
+
+    let data_local_dir = project_dirs.data_local_dir().to_path_buf();
+
+    fs::create_dir_all(&data_local_dir)?;
+
     // Puts the terminal in raw mode, which disables line buffering (so rip to ctrl+c response)
     let mut terminal = ratatui::init();
 
@@ -30,7 +39,7 @@ fn main() -> Result<()> {
     let (mpsc_tx, mpsc_rx) = mpsc::channel();
     let download_manager = DownloadManager::new(mpsc_tx.clone(), download_runtime);
     let player = Player::new(&stream_handle);
-    let mut app = App::new(download_manager, player);
+    let mut app = App::new(download_manager, player, data_local_dir);
 
     // Note: intentionally moved the mpsc_tx variable into this thread since it is the
     // last place that needs the sender. We won't want the main function to keep the
