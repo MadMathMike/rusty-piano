@@ -51,10 +51,13 @@ impl App {
             ])
             .areas(area);
 
-        // TODO: find a way to render "rusty piano" with underlines or something
-        Line::from("'tab' switch tabs | rusty piano | 'ctrl+c' exit")
-            .alignment(Alignment::Center)
-            .render(header, buf);
+        Line::from(vec![
+            Span::raw("'tab' switch tabs | "),
+            Span::styled("rusty piano", Style::new().bold().underlined()),
+            Span::raw(" | 'ctrl+c' exit"),
+        ])
+        .alignment(Alignment::Center)
+        .render(header, buf);
 
         let [tabs, main] =
             Layout::vertical(vec![Constraint::Length(1), Constraint::Fill(1)]).areas(body);
