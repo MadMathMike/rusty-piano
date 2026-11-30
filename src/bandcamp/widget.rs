@@ -107,7 +107,6 @@ impl Bandcamp {
 
         match key.code {
             KeyCode::Up => {
-                // TODO: What happens if the list is empty?
                 self.album_state.select_previous();
                 None
             }
@@ -116,28 +115,32 @@ impl Bandcamp {
                 None
             }
             KeyCode::Enter => {
-                // TODO: will this panic when the collection is empty? Probably...
-                let selected = self.album_state.selected().unwrap();
-                let item_view_model = self.collection.get_mut(selected).unwrap();
-                let item = &item_view_model.item;
+                if let Some(selected) = self.album_state.selected() {
+                    let item_view_model = self.collection.get_mut(selected).unwrap();
+                    let item = &item_view_model.item;
 
-                match item_view_model.download_state {
-                    DownloadState::NotDownloaded => {
-                        item_view_model.download_state = DownloadState::Downloading;
-                        Some(Action::Download {
-                            album_id: item.tralbum_id,
-                            tracks: item
-                                .tracks
-                                .iter()
-                                .map(|track| {
-                                    (track.hq_audio_url.clone(), to_file_path(item, track))
-                                })
-                                .collect(),
-                        })
+                    match item_view_model.download_state {
+                        DownloadState::NotDownloaded => {
+                            item_view_model.download_state = DownloadState::Downloading;
+                            Some(Action::Download {
+                                album_id: item.tralbum_id,
+                                tracks: item
+                                    .tracks
+                                    .iter()
+                                    .map(|track| {
+                                        (track.hq_audio_url.clone(), to_file_path(item, track))
+                                    })
+                                    .collect(),
+                            })
+                        }
+                        DownloadState::Downloading => None,
+                        DownloadState::Downloaded => {
+                            Some(Action::Play((&item_view_model.item).into()))
+                        }
+                        DownloadState::DownloadFailed => todo!("Prompt login refresh"),
                     }
-                    DownloadState::Downloading => None,
-                    DownloadState::Downloaded => Some(Action::Play((&item_view_model.item).into())),
-                    DownloadState::DownloadFailed => todo!("Prompt login refresh"),
+                } else {
+                    None
                 }
             }
             KeyCode::Char('d') => todo!("download all that aren't downloaded"),
