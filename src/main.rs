@@ -74,6 +74,8 @@ fn run_app(
     Ok(while !app.exit {
         next_frame_deadline = (next_frame_deadline + FRAME_TIME).max(Instant::now());
 
+        app.tick()?;
+
         terminal.draw(|frame| app.draw(frame))?;
 
         // A slow frame render can happen, so using a saturating duration to return

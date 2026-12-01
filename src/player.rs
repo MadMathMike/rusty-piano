@@ -34,16 +34,11 @@ impl Player {
         self.play_track(0)
     }
 
-    // TODO: The album isn't being unloaded when the last song finishes,
-    // which means if you download a new album to listen to because you
-    // noticed the currently playing one stopped, the new album doesn't
-    // auto play when it is finished downloading
-    //
-    // TODO: I don't think play_if_empty needs to be returning a result... 🤔
     pub fn play_if_empty(&mut self, album: Album) -> Result<()> {
-        match self.album {
-            None => self.play(album),
-            Some(_) => Ok(()),
+        if self.sink.empty() {
+            self.play(album)
+        } else {
+            Ok(())
         }
     }
 
@@ -54,7 +49,7 @@ impl Player {
         }
     }
 
-    pub fn play_previous_track(&mut self) -> Result<()> {
+    fn play_previous_track(&mut self) -> Result<()> {
         if self.album.is_some() {
             let current_index = self.tracks_state.selected();
             let previous_index = current_index.filter(|i| *i > 0).map_or(0, |i| i - 1);
@@ -76,13 +71,20 @@ impl Player {
         }
     }
 
-    // Plays the next track iff a track is not currently loaded
-    // A paused track is still considered loaded
-    fn try_play_next_track(&mut self) -> Result<()> {
-        match self.sink.empty() {
-            true => self.play_next_track(),
-            false => Ok(()),
+    pub fn tick(&mut self) -> Result<()> {
+        // Should play the next track iff a track is not currently loaded.
+        // A paused track is still considered loaded
+        if self.sink.empty() {
+            // Note: We do not automatically unload the album. As a user, when the
+            // music suddenly stops I have this default behaviour where I check to
+            // see if the music ended because the long song just finished. Being
+            // able to look at the player to see that the last song is the one that
+            // just played helps confirm my suspicion, and I can then go look for
+            // another album to play.
+            self.play_next_track()?
         }
+
+        Ok(())
     }
 
     fn play_track(&mut self, track_index: usize) -> Result<()> {
@@ -107,6 +109,8 @@ impl Player {
             .chain(has_album.then_some("'←/→' prev/next"))
     }
 
+    // TODO: return result instead of silently failing. This is one place
+    // where we would detect a file that we couldn't open/decode for playback.
     pub fn handle_key_event(&mut self, key: crossterm::event::KeyEvent) {
         match key.code {
             KeyCode::Left => {

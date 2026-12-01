@@ -41,6 +41,10 @@ impl App {
         }
     }
 
+    pub fn tick(&mut self) -> Result<()> {
+        self.player.tick()
+    }
+
     pub fn draw(&mut self, frame: &mut Frame) {
         let area = frame.area();
         let buf = frame.buffer_mut();
