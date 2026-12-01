@@ -1,14 +1,12 @@
 use anyhow::{Context, Result};
 use directories::ProjectDirs;
-use ratatui::Terminal;
-use ratatui::backend::CrosstermBackend;
+use ratatui::DefaultTerminal;
 use rodio::OutputStreamBuilder;
 use rusty_piano::app::App;
 use rusty_piano::download_manager::DownloadManager;
 use rusty_piano::events::Event;
 use rusty_piano::player::Player;
 use std::fs;
-use std::io::Stdout;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -23,9 +21,6 @@ fn main() -> Result<()> {
     let data_local_dir = project_dirs.data_local_dir().to_path_buf();
 
     fs::create_dir_all(&data_local_dir)?;
-
-    // Puts the terminal in raw mode, which disables line buffering (so rip to ctrl+c response)
-    let terminal = ratatui::init();
 
     // Sound gets killed when this is dropped, so it has to live as long as the whole app.
     let stream_handle = OutputStreamBuilder::open_default_stream()?;
@@ -48,12 +43,7 @@ fn main() -> Result<()> {
     // needed anywhere elese. We don't want main to hold an extra reference.
     spawn_input_thread(mpsc_tx);
 
-    let result = run_app(terminal, mpsc_rx, app);
-
-    // Returns the terminal back to normal mode
-    ratatui::restore();
-
-    result
+    ratatui::run(|terminal| run_app(terminal, mpsc_rx, app))
 }
 
 fn spawn_input_thread(mpsc_tx: mpsc::Sender<Event>) -> thread::JoinHandle<()> {
@@ -79,7 +69,7 @@ fn spawn_input_thread(mpsc_tx: mpsc::Sender<Event>) -> thread::JoinHandle<()> {
 }
 
 fn run_app(
-    mut terminal: Terminal<CrosstermBackend<Stdout>>,
+    terminal: &mut DefaultTerminal,
     mpsc_rx: mpsc::Receiver<Event>,
     mut app: App,
 ) -> Result<(), anyhow::Error> {
