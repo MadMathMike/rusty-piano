@@ -2,24 +2,29 @@ use anyhow::Result;
 use crossterm::event::KeyCode;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, List, ListState, StatefulWidget, Widget};
-use rodio::{Decoder, OutputStream, Sink};
+use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink};
 use std::{fs::File, path::PathBuf};
 
 pub struct Player {
+    // Even though we don't use this, it must live as long as the Player
+    // to keep sound playing.
+    _output_stream: OutputStream,
     sink: Sink,
     album: Option<Album>,
     tracks_state: ListState,
 }
 
 impl Player {
-    pub fn new(output_stream: &OutputStream) -> Self {
-        let sink = Sink::connect_new(output_stream.mixer());
+    pub fn new() -> Result<Self> {
+        let _output_stream = OutputStreamBuilder::open_default_stream()?;
+        let sink = Sink::connect_new(_output_stream.mixer());
 
-        Self {
+        Ok(Self {
+            _output_stream,
             sink,
             album: None,
             tracks_state: ListState::default(),
-        }
+        })
     }
 
     pub fn play(&mut self, album: Album) -> Result<()> {

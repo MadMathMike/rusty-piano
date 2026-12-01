@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
 use directories::ProjectDirs;
 use ratatui::DefaultTerminal;
-use rodio::OutputStreamBuilder;
 use rusty_piano::app::App;
 use rusty_piano::download_manager::DownloadManager;
 use rusty_piano::events::Event;
@@ -22,9 +21,6 @@ fn main() -> Result<()> {
 
     fs::create_dir_all(&data_local_dir)?;
 
-    // Sound gets killed when this is dropped, so it has to live as long as the whole app.
-    let stream_handle = OutputStreamBuilder::open_default_stream()?;
-
     // In testing, 2 thread wasn't any faster than 1 threads
     // That could change with sufficient concurrent downloads,
     // but I kind of like the idea of limiting the number of threads.
@@ -36,7 +32,7 @@ fn main() -> Result<()> {
 
     let (mpsc_tx, mpsc_rx) = mpsc::channel();
     let download_manager = DownloadManager::new(mpsc_tx.clone(), download_runtime);
-    let player = Player::new(&stream_handle);
+    let player = Player::new()?;
     let app = App::new(download_manager, player, data_local_dir);
 
     // Note: move the mpsc_tx variable into this thread since it isn't
