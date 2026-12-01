@@ -93,21 +93,14 @@ impl Bandcamp {
         }
     }
 
-    // TODO: change this to an iter instead of a Vec
-    // Is there a "yield return" concept in Rust? 🤔
-    pub fn actions(&self) -> Vec<&'static str> {
-        let mut actions = Vec::new();
+    pub fn actions(&self) -> impl Iterator<Item = &'static str> + use<> {
+        let has_client = self.client.is_some();
+        let has_collection = !self.collection.is_empty();
 
-        if self.client.is_none() {
-            actions.push("'l' login");
-        }
-
-        if !self.collection.is_empty() {
-            actions.push("'↑/↓' select album");
-            actions.push("'↵' play album")
-        }
-
-        actions
+        std::iter::empty()
+            .chain((!has_client).then_some("'l' login"))
+            .chain(has_collection.then_some("'↑/↓' select album"))
+            .chain(has_collection.then_some("'↵' play album"))
     }
 
     pub fn handle_key_event(&mut self, key: crossterm::event::KeyEvent) -> Option<Action> {

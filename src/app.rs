@@ -75,11 +75,11 @@ impl App {
 
         match self.tab {
             Tab::Bandcamp => {
-                actions = self.bandcamp.actions();
+                actions = self.bandcamp.actions().collect();
                 Widget::render(&mut self.bandcamp, main, buf);
             }
             Tab::Player => {
-                actions = self.player.actions();
+                actions = self.player.actions().collect();
                 Widget::render(&mut self.player, main, buf);
             }
         }

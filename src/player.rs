@@ -94,17 +94,12 @@ impl Player {
         Ok(())
     }
 
-    // TODO: change this to an iter instead of a Vec
-    // Is there a "yield return" concept in Rust? 🤔
-    pub fn actions(&self) -> Vec<&'static str> {
-        let mut actions = Vec::new();
+    pub fn actions(&self) -> impl Iterator<Item = &'static str> + use<> {
+        let has_album = self.album.is_some();
 
-        if let Some(_) = self.album {
-            actions.push("'␣' play/pause");
-            actions.push("'←/→' prev/next")
-        }
-
-        actions
+        std::iter::empty()
+            .chain(has_album.then_some("'␣' play/pause"))
+            .chain(has_album.then_some("'←/→' prev/next"))
     }
 
     pub fn handle_key_event(&mut self, key: crossterm::event::KeyEvent) {
