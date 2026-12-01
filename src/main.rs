@@ -1,11 +1,14 @@
 use anyhow::{Context, Result};
 use directories::ProjectDirs;
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
 use rodio::OutputStreamBuilder;
 use rusty_piano::app::App;
 use rusty_piano::download_manager::DownloadManager;
 use rusty_piano::events::Event;
 use rusty_piano::player::Player;
 use std::fs;
+use std::io::Stdout;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -22,7 +25,7 @@ fn main() -> Result<()> {
     fs::create_dir_all(&data_local_dir)?;
 
     // Puts the terminal in raw mode, which disables line buffering (so rip to ctrl+c response)
-    let mut terminal = ratatui::init();
+    let terminal = ratatui::init();
 
     // Sound gets killed when this is dropped, so it has to live as long as the whole app.
     let stream_handle = OutputStreamBuilder::open_default_stream()?;
@@ -39,18 +42,28 @@ fn main() -> Result<()> {
     let (mpsc_tx, mpsc_rx) = mpsc::channel();
     let download_manager = DownloadManager::new(mpsc_tx.clone(), download_runtime);
     let player = Player::new(&stream_handle);
-    let mut app = App::new(download_manager, player, data_local_dir);
+    let app = App::new(download_manager, player, data_local_dir);
 
-    // Note: intentionally moved the mpsc_tx variable into this thread since it is the
-    // last place that needs the sender. We won't want the main function to keep the
-    // sender alive.
+    // Note: move the mpsc_tx variable into this thread since it isn't
+    // needed anywhere elese. We don't want main to hold an extra reference.
+    spawn_input_thread(mpsc_tx);
+
+    let result = run_app(terminal, mpsc_rx, app);
+
+    // Returns the terminal back to normal mode
+    ratatui::restore();
+
+    result
+}
+
+fn spawn_input_thread(mpsc_tx: mpsc::Sender<Event>) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         loop {
             match crossterm::event::read() {
                 Ok(crossterm::event::Event::Key(key_event)) => {
                     // is_err() will return true when the receiver is gone
                     // which is a likely sign the app is exiting, and we're
-                    // okay to let this thread end
+                    // okay to let this thread end. Very unlikely in practice.
                     if mpsc_tx.send(Event::Input(key_event)).is_err() {
                         break;
                     }
@@ -62,13 +75,19 @@ fn main() -> Result<()> {
                 }
             }
         }
-    });
+    })
+}
 
+fn run_app(
+    mut terminal: Terminal<CrosstermBackend<Stdout>>,
+    mpsc_rx: mpsc::Receiver<Event>,
+    mut app: App,
+) -> Result<(), anyhow::Error> {
     let mut next_frame_deadline = Instant::now();
 
-    while !app.exit {
+    Ok(while !app.exit {
         next_frame_deadline = (next_frame_deadline + FRAME_TIME).max(Instant::now());
-        // TODO: if this error is returned, ratatui::restore() is never called
+
         terminal.draw(|frame| app.draw(frame))?;
 
         // A slow frame render can happen, so using a saturating duration to return
@@ -76,29 +95,23 @@ fn main() -> Result<()> {
         let mut time_remaining = next_frame_deadline.saturating_duration_since(Instant::now());
 
         while !app.exit {
+            // Time's up! Stop processing events and draw a frame!
             if time_remaining.is_zero() {
-                // Time's up! Stop processing events and draw a frame!
                 break;
             }
 
             match mpsc_rx.recv_timeout(time_remaining) {
                 Ok(event) => {
-                    // TODO: if this error is returned, ratatui::restore() is never called
                     app.handle_event(event)?;
 
                     time_remaining = next_frame_deadline.saturating_duration_since(Instant::now());
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    // Time's up! Stop processing events and draw a frame!
-                    break;
-                }
-                Err(_) => app.exit = true, // TODO: log error
+                // Time's up! Stop processing events and draw a frame!
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                // Only happens once all senders are dropped, which is unlikely to happen
+                // before the app exits more naturally.
+                Err(mpsc::RecvTimeoutError::Disconnected) => app.exit = true,
             }
         }
-    }
-
-    // Returns the terminal back to normal mode
-    ratatui::restore();
-
-    Ok(())
+    })
 }
