@@ -12,7 +12,7 @@ use ratatui::prelude::*;
 use ratatui::text::Line;
 use ratatui::widgets::{Tabs, Widget};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 enum Tab {
     Bandcamp,
     Player,
@@ -59,6 +59,7 @@ impl App {
             ])
             .areas(area);
 
+        // TODO: I don't like the instructions in the header.
         Line::from(vec![
             Span::raw("'tab' switch tabs | "),
             Span::styled("rusty piano", Style::new().bold().underlined()),
@@ -79,11 +80,11 @@ impl App {
 
         match self.tab {
             Tab::Bandcamp => {
-                actions = self.bandcamp.actions().collect();
+                actions = self.bandcamp.actions();
                 Widget::render(&mut self.bandcamp, main, buf);
             }
             Tab::Player => {
-                actions = self.player.actions().collect();
+                actions = self.player.actions();
                 Widget::render(&mut self.player, main, buf);
             }
         }
@@ -93,6 +94,12 @@ impl App {
             .render(footer, buf);
 
         Line::from(self.error.clone()).render(error, buf);
+
+        if self.tab == Tab::Bandcamp
+            && let Some(position) = self.bandcamp.cursor_position()
+        {
+            frame.set_cursor_position(position);
+        }
     }
 
     pub fn handle_event(&mut self, event: Event) -> Result<()> {
@@ -122,34 +129,27 @@ impl App {
             return Ok(());
         }
 
-        match key.code {
-            // TODO: should this work when the login modal is open?
-            KeyCode::Tab => {
-                self.tab = match self.tab {
-                    Tab::Bandcamp => Tab::Player,
-                    Tab::Player => Tab::Bandcamp,
-                }
-            }
-            _ => {
-                // TODO: For now, all key presses should get passed to the open tab,
-                // but we'll change that later for certain global actions
-                // e.g., KeyCode::Char(' ') => self.player.toggle_playback(),
-                // e.g., KeyCode::Char('q') => self.exit = true,
-                match self.tab {
-                    Tab::Bandcamp => {
-                        if let Some(action) = self.bandcamp.handle_key_event(key) {
-                            match action {
-                                crate::bandcamp::Action::Play(album) => self.player.play(album)?,
-                                crate::bandcamp::Action::Download { album_id, tracks } => {
-                                    self.download_manager.download(album_id, tracks)
-                                }
-                            }
+        match self.tab {
+            Tab::Bandcamp => {
+                if key.code == KeyCode::Tab && !self.bandcamp.captures_input() {
+                    self.tab = Tab::Player;
+                } else if let Some(action) = self.bandcamp.handle_key_event(key) {
+                    match action {
+                        crate::bandcamp::Action::Play(album) => self.player.play(album)?,
+                        crate::bandcamp::Action::Download { album_id, tracks } => {
+                            self.download_manager.download(album_id, tracks)
                         }
                     }
-                    Tab::Player => self.player.handle_key_event(key),
                 }
             }
-        };
+            Tab::Player => {
+                if key.code == KeyCode::Tab {
+                    self.tab = Tab::Bandcamp
+                } else {
+                    self.player.handle_key_event(key)?
+                }
+            }
+        }
 
         Ok(())
     }

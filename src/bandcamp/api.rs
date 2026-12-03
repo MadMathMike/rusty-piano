@@ -18,6 +18,7 @@ const BANDCAMP_CLIENT_SECRET: &str = "1myK12VeCL3dWl9o/ncV2VyUUbOJuNPVJK6bZZJxHv
 
 pub struct OAuthToken(pub String);
 
+#[derive(Clone)]
 pub struct BandcampClient {
     client: Client,
     access_token: String,

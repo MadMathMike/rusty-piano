@@ -4,5 +4,6 @@ pub mod crypto;
 pub mod download_manager;
 pub mod events;
 pub mod json_l;
+pub mod login_modal;
 pub mod player;
 pub mod secrets;

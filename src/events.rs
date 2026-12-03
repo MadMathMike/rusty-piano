@@ -5,4 +5,7 @@ pub enum Event {
     InputError(anyhow::Error),
     AlbumDownloaded(u32),
     AlbumDownLoadFailed(u32, anyhow::Error),
+    // TODO
+    // AuthSuccessful(OAuthResponse),
+    // AuthFailed(Credentials, Error), // TODO: put error details in here
 }

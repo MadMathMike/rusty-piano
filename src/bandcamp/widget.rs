@@ -1,10 +1,12 @@
 use crossterm::event::KeyCode;
+use ratatui::layout::{Constraint, Position};
 use ratatui::widgets::{Block, List, ListState, StatefulWidget, Widget};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use crate::bandcamp::api::*;
 use crate::json_l::read_lines_buf;
+use crate::login_modal::LoginModal;
 use crate::player::Album;
 
 impl AsRef<str> for OAuthToken {
@@ -34,10 +36,30 @@ struct ItemViewModel {
     download_state: DownloadState,
 }
 
+enum AuthState {
+    LoggedOut,
+    LoggingIn,
+    Authenticated(BandcampClient),
+}
+
+impl AuthState {
+    fn is_logged_in(&self) -> bool {
+        matches!(self, AuthState::Authenticated(_))
+    }
+
+    fn client(&self) -> Option<BandcampClient> {
+        match self {
+            AuthState::Authenticated(c) => Some(c.clone()),
+            _ => None,
+        }
+    }
+}
+
 pub struct Bandcamp {
-    client: Option<BandcampClient>,
+    auth_state: AuthState,
     collection: Vec<ItemViewModel>,
     album_state: ListState,
+    login_modal: Option<LoginModal>,
 }
 
 impl Bandcamp {
@@ -87,34 +109,64 @@ impl Bandcamp {
         }
 
         Bandcamp {
-            client: None,
+            auth_state: AuthState::LoggedOut,
             collection,
             album_state,
+            login_modal: None,
         }
     }
 
-    pub fn actions(&self) -> impl Iterator<Item = &'static str> + use<> {
-        let has_client = self.client.is_some();
-        let has_collection = !self.collection.is_empty();
+    pub fn actions(&self) -> Vec<&'static str> {
+        let mut actions = Vec::with_capacity(4);
 
-        std::iter::empty()
-            .chain((!has_client).then_some("'l' login"))
-            .chain(has_collection.then_some("'↑/↓' select album"))
-            .chain(has_collection.then_some("'↵' play album"))
+        if self.login_modal.is_some() {
+            if !matches!(self.auth_state, AuthState::LoggingIn) {
+                // TODO: move these to the login_modal
+                actions.push("'esc' close");
+                actions.push("'⇥' next");
+                actions.push("'⇤' prev");
+                actions.push("'↵' submit");
+            }
+        } else {
+            if matches!(self.auth_state, AuthState::LoggedOut) {
+                actions.push("'l' login");
+            }
+
+            actions.push("'↑/↓' select album");
+            actions.push("'↵' play album");
+        }
+
+        actions
     }
 
     pub fn handle_key_event(&mut self, key: crossterm::event::KeyEvent) -> Option<Action> {
-        // TODO: login modal input will take precedence over the below
+        if matches!(self.auth_state, AuthState::LoggingIn) {
+            // If we're processing an auth request, we probably ignore
+            // key presses (until we think of something better to do)
+            return None;
+        }
+
+        if let Some(login_modal) = &mut self.login_modal {
+            if let Some(command) = login_modal.handle_key_event(key) {
+                match command {
+                    crate::login_modal::Action::Close => {
+                        self.login_modal = None;
+                    }
+                    crate::login_modal::Action::Submit(credentials) => {
+                        // Set auth state to LoggingIn
+                        // Kick off login
+                        //
+                        todo!("kick off login and return Action::None")
+                    }
+                }
+            }
+
+            return None;
+        }
 
         match key.code {
-            KeyCode::Up => {
-                self.album_state.select_previous();
-                None
-            }
-            KeyCode::Down => {
-                self.album_state.select_next();
-                None
-            }
+            KeyCode::Up => self.album_state.select_previous(),
+            KeyCode::Down => self.album_state.select_next(),
             KeyCode::Enter => {
                 if let Some(selected) = self.album_state.selected() {
                     let item_view_model = self.collection.get_mut(selected).unwrap();
@@ -123,7 +175,7 @@ impl Bandcamp {
                     match item_view_model.download_state {
                         DownloadState::NotDownloaded => {
                             item_view_model.download_state = DownloadState::Downloading;
-                            Some(Action::Download {
+                            return Some(Action::Download {
                                 album_id: item.tralbum_id,
                                 tracks: item
                                     .tracks
@@ -132,22 +184,24 @@ impl Bandcamp {
                                         (track.hq_audio_url.clone(), to_file_path(item, track))
                                     })
                                     .collect(),
-                            })
+                            });
                         }
-                        DownloadState::Downloading => None,
+                        DownloadState::Downloading => {}
                         DownloadState::Downloaded => {
-                            Some(Action::Play((&item_view_model.item).into()))
+                            return Some(Action::Play((&item_view_model.item).into()));
                         }
                         DownloadState::DownloadFailed => todo!("Prompt login refresh"),
                     }
-                } else {
-                    None
                 }
             }
             KeyCode::Char('d') => todo!("download all that aren't downloaded"),
-            KeyCode::Char('l') => todo!("open login modal"),
-            _ => None,
+            KeyCode::Char('l') => {
+                self.login_modal = Some(LoginModal::new());
+            }
+            _ => {}
         }
+
+        None
     }
 
     pub fn set_failed(&mut self, id: u32) {
@@ -171,6 +225,23 @@ impl Bandcamp {
         } else {
             None
         }
+    }
+
+    // TODO: should return true if the login modal is open or processing
+    pub fn captures_input(&self) -> bool {
+        self.login_modal.is_some()
+    }
+
+    pub fn tick(&mut self) {
+        // TODO: if we're logging in, tick the spinner
+    }
+
+    // TODO: explore an alternative rendering paradigm where cursor_position
+    // doesn't have to be passed up
+    pub fn cursor_position(&self) -> Option<Position> {
+        self.login_modal
+            .as_ref()
+            .and_then(|login_modal| login_modal.cursor_position())
     }
 }
 
@@ -267,10 +338,7 @@ fn to_file_path(album: &Item, track: &Track) -> PathBuf {
 // let collection_path = PathBuf::from_str("collection.jsonl")?;
 
 impl Widget for &mut Bandcamp {
-    fn render(self, area: ratatui::prelude::Rect, buf: &mut ratatui::prelude::Buffer)
-    where
-        Self: Sized,
-    {
+    fn render(self, area: ratatui::prelude::Rect, buf: &mut ratatui::prelude::Buffer) {
         let album_titles = self
             .collection
             .iter()
@@ -290,5 +358,19 @@ impl Widget for &mut Bandcamp {
             .highlight_symbol(">");
 
         StatefulWidget::render(list, area, buf, &mut self.album_state);
+
+        if let Some(login_modal) = &mut self.login_modal {
+            login_modal.render(
+                area.centered(
+                    Constraint::Length(LoginModal::SIZE.width),
+                    Constraint::Length(LoginModal::SIZE.height),
+                ),
+                buf,
+            );
+        }
+
+        if matches!(self.auth_state, AuthState::LoggingIn) {
+            // TODO: if logging in, render spinner
+        }
     }
 }

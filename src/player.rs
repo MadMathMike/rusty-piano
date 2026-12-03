@@ -101,29 +101,26 @@ impl Player {
         Ok(())
     }
 
-    pub fn actions(&self) -> impl Iterator<Item = &'static str> + use<> {
-        let has_album = self.album.is_some();
+    pub fn actions(&self) -> Vec<&'static str> {
+        let mut actions = Vec::with_capacity(2);
 
-        std::iter::empty()
-            .chain(has_album.then_some("'␣' play/pause"))
-            .chain(has_album.then_some("'←/→' prev/next"))
+        if self.album.is_some() {
+            actions.push("'␣' play/pause");
+            actions.push("'←/→' prev/next");
+        }
+
+        actions
     }
 
-    // TODO: return result instead of silently failing. This is one place
-    // where we would detect a file that we couldn't open/decode for playback.
-    pub fn handle_key_event(&mut self, key: crossterm::event::KeyEvent) {
+    pub fn handle_key_event(&mut self, key: crossterm::event::KeyEvent) -> Result<()> {
         match key.code {
-            KeyCode::Left => {
-                self.play_previous_track();
-            }
-            KeyCode::Right => {
-                self.play_next_track();
-            }
-            KeyCode::Char(' ') => {
-                self.toggle_playback();
-            }
+            KeyCode::Left => self.play_previous_track()?,
+            KeyCode::Right => self.play_next_track()?,
+            KeyCode::Char(' ') => self.toggle_playback(),
             _ => {}
         }
+
+        Ok(())
     }
 }
 
