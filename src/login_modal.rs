@@ -6,11 +6,7 @@ use ratatui::{
 };
 use tui_input::{Input, backend::crossterm::EventHandler};
 
-pub struct Credentials {
-    pub username: String,
-    // TODO: consider wrapping this in "secret" so we don't accidentally log it anywhere
-    pub password: String,
-}
+use crate::auth::Credentials;
 
 pub enum Action {
     Close,

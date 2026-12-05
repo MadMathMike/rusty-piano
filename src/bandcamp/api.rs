@@ -8,15 +8,16 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Display;
 use thiserror::Error;
 
-use crate::crypto;
+use crate::{
+    auth::{Credentials, OAuthToken},
+    crypto,
+};
 
 // https://github.com/Metalnem/bandcamp-downloader
 // https://mijailovic.net/2024/04/04/bandcamp-auth/
 static X_BANDCAMP_DM: &str = "X-Bandcamp-Dm";
 const BANDCAMP_CLIENT_ID: &str = "134";
 const BANDCAMP_CLIENT_SECRET: &str = "1myK12VeCL3dWl9o/ncV2VyUUbOJuNPVJK6bZZJxHvk=";
-
-pub struct OAuthToken(pub String);
 
 #[derive(Clone)]
 pub struct BandcampClient {
@@ -25,7 +26,7 @@ pub struct BandcampClient {
     refresh_token: String,
 }
 
-fn build_default_client() -> Result<Client> {
+pub fn build_default_client() -> Result<Client> {
     let mut default_headers = HeaderMap::default();
     default_headers.append(USER_AGENT, HeaderValue::from_static("rusty-piano/0.1"));
     default_headers.append(
@@ -41,11 +42,13 @@ fn build_default_client() -> Result<Client> {
     Ok(client)
 }
 
-fn from_credentials_int(username: &str, password: &str) -> Result<(Client, OAuthResponse)> {
+// TODO: login and refresh (and other requests) probably ought to use futures
+
+pub fn login(credentials: Credentials) -> Result<OAuthResponse> {
     let client = build_default_client()?;
     let params = [
-        ("username", username),
-        ("password", password),
+        ("username", credentials.username.as_ref()),
+        ("password", credentials.password.as_ref()),
         ("grant_type", "password"),
         ("client_id", BANDCAMP_CLIENT_ID),
         ("client_secret", BANDCAMP_CLIENT_SECRET),
@@ -117,15 +120,15 @@ fn from_credentials_int(username: &str, password: &str) -> Result<(Client, OAuth
 
     let oauth_response = serde_json::from_str::<OAuthResponse>(&response_body)?;
 
-    Ok((client, oauth_response))
+    Ok(oauth_response)
 }
 
-fn from_refresh_token_int(refresh_token: &str) -> Result<(Client, OAuthResponse)> {
+pub fn refresh(refresh_token: String) -> Result<OAuthResponse> {
     let client = build_default_client()?;
 
     let params = [
         ("grant_type", "refresh_token"),
-        ("refresh_token", refresh_token),
+        ("refresh_token", &refresh_token),
         ("client_id", BANDCAMP_CLIENT_ID),
         ("client_secret", BANDCAMP_CLIENT_SECRET),
     ];
@@ -147,42 +150,10 @@ fn from_refresh_token_int(refresh_token: &str) -> Result<(Client, OAuthResponse)
     let oauth_response = serde_json::from_str::<OAuthResponse>(&response_body)
         .map_err(|e| anyhow::anyhow!("unexpected refresh token response ({e}): {response_body}"))?;
 
-    Ok((client, oauth_response))
+    Ok(oauth_response)
 }
 
-// TODO: the init methods, from_credentials and from_refresh_token, ought to be async operations
-// Figure out how to adjust app architecture to support that
 impl BandcampClient {
-    pub fn refresh_token(&self) -> &str {
-        &self.refresh_token
-    }
-
-    pub fn from_credentials(username: &str, password: &str) -> Result<(Self, OAuthToken)> {
-        let (client, tokens) = from_credentials_int(username, password)?;
-
-        Ok((
-            Self {
-                client,
-                access_token: tokens.access_token,
-                refresh_token: tokens.refresh_token.clone(),
-            },
-            OAuthToken(tokens.refresh_token),
-        ))
-    }
-
-    pub fn from_refresh_token(refresh_token: &str) -> Result<(Self, OAuthToken)> {
-        let (client, tokens) = from_refresh_token_int(refresh_token)?;
-
-        Ok((
-            Self {
-                client,
-                access_token: tokens.access_token,
-                refresh_token: tokens.refresh_token.clone(),
-            },
-            OAuthToken(tokens.refresh_token),
-        ))
-    }
-
     // To be used primarily when a download location is no longer valid
     // or when refreshing the collection fails (not sure when this will happen)
     pub fn refresh(&mut self) -> Result<()> {
@@ -228,6 +199,14 @@ impl BandcampClient {
             .send()?;
 
         Ok(collection_response.json::<CollectionResponse>()?)
+    }
+
+    pub fn from_tokens(access_token: String, refresh_token: String) -> Result<Self> {
+        Ok(Self {
+            client: build_default_client()?,
+            access_token,
+            refresh_token,
+        })
     }
 }
 

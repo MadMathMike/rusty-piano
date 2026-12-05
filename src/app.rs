@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use crate::bandcamp::Bandcamp;
 use crate::download_manager::DownloadManager;
 use crate::events::Event;
@@ -30,11 +28,11 @@ pub struct App {
 impl App {
     // TODO: once other directories are in play (for music, for example), find a different way to construct
     // objects like App. Not scalable to just pass more data directories.
-    pub fn new(download_manager: DownloadManager, player: Player, data_local_dir: PathBuf) -> Self {
+    pub fn new(download_manager: DownloadManager, player: Player, bandcamp: Bandcamp) -> Self {
         App {
             exit: false,
             tab: Tab::Bandcamp,
-            bandcamp: Bandcamp::new(&data_local_dir),
+            bandcamp,
             download_manager,
             player,
             error: "".to_owned(),
@@ -42,7 +40,9 @@ impl App {
     }
 
     pub fn tick(&mut self) -> Result<()> {
-        self.player.tick()
+        self.player.tick()?;
+        self.bandcamp.tick();
+        Ok(())
     }
 
     pub fn draw(&mut self, frame: &mut Frame) {
@@ -114,6 +114,12 @@ impl App {
             Event::AlbumDownLoadFailed(id, err) => {
                 self.bandcamp.set_failed(id);
                 self.error = format!("{err:?}");
+            }
+            Event::AuthSuccessful {
+                access_token,
+                refresh_token,
+            } => {
+                self.bandcamp.init_client(access_token, refresh_token)?;
             }
         }
         Ok(())

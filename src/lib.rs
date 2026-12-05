@@ -1,4 +1,5 @@
 pub mod app;
+pub mod auth;
 pub mod bandcamp;
 pub mod crypto;
 pub mod download_manager;
@@ -7,3 +8,4 @@ pub mod json_l;
 pub mod login_modal;
 pub mod player;
 pub mod secrets;
+pub mod spinner;

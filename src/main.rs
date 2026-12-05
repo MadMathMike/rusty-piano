@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use directories::ProjectDirs;
 use ratatui::DefaultTerminal;
 use rusty_piano::app::App;
+use rusty_piano::bandcamp::Bandcamp;
 use rusty_piano::download_manager::DownloadManager;
 use rusty_piano::events::Event;
 use rusty_piano::player::Player;
@@ -33,7 +34,8 @@ fn main() -> Result<()> {
     let (mpsc_tx, mpsc_rx) = mpsc::channel();
     let download_manager = DownloadManager::new(mpsc_tx.clone(), download_runtime);
     let player = Player::new()?;
-    let app = App::new(download_manager, player, data_local_dir);
+    let bandcamp = Bandcamp::new(data_local_dir, mpsc_tx.clone());
+    let app = App::new(download_manager, player, bandcamp);
 
     // Note: move the mpsc_tx variable into this thread since it isn't
     // needed anywhere elese. We don't want main to hold an extra reference.

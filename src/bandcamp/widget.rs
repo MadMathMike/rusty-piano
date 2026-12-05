@@ -1,13 +1,21 @@
+use anyhow::Result;
 use crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Position};
 use ratatui::widgets::{Block, List, ListState, StatefulWidget, Widget};
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+use std::thread;
+use std::time::Duration;
 
-use crate::bandcamp::api::*;
+use crate::auth::OAuthToken;
+use crate::bandcamp::{self, api::*};
+use crate::events::Event::{self, AuthSuccessful};
 use crate::json_l::read_lines_buf;
-use crate::login_modal::LoginModal;
+use crate::login_modal::{self, LoginModal};
 use crate::player::Album;
+use crate::secrets;
+use crate::spinner::Spinner;
 
 impl AsRef<str> for OAuthToken {
     fn as_ref(&self) -> &str {
@@ -43,6 +51,14 @@ enum AuthState {
 }
 
 impl AuthState {
+    fn is_logged_out(&self) -> bool {
+        matches!(self, AuthState::LoggedOut)
+    }
+
+    fn is_logging_in(&self) -> bool {
+        matches!(self, AuthState::LoggingIn)
+    }
+
     fn is_logged_in(&self) -> bool {
         matches!(self, AuthState::Authenticated(_))
     }
@@ -60,12 +76,14 @@ pub struct Bandcamp {
     collection: Vec<ItemViewModel>,
     album_state: ListState,
     login_modal: Option<LoginModal>,
+    mpsc_tx: Sender<Event>,
+    spinner: Option<Spinner>,
 }
 
 impl Bandcamp {
-    pub fn new(data_local_dir: &Path) -> Self {
+    pub fn new(data_local_dir: PathBuf, mpsc_tx: Sender<Event>) -> Self {
         // TODO: retain this collection path for writing to the collection later
-        let mut collection_path = PathBuf::from(data_local_dir);
+        let mut collection_path = data_local_dir;
         collection_path.push("collection.jsonl");
 
         let collection: Vec<ItemViewModel> = match File::open(&collection_path) {
@@ -113,6 +131,8 @@ impl Bandcamp {
             collection,
             album_state,
             login_modal: None,
+            mpsc_tx,
+            spinner: None,
         }
     }
 
@@ -120,7 +140,7 @@ impl Bandcamp {
         let mut actions = Vec::with_capacity(4);
 
         if self.login_modal.is_some() {
-            if !matches!(self.auth_state, AuthState::LoggingIn) {
+            if !self.auth_state.is_logged_in() {
                 // TODO: move these to the login_modal
                 actions.push("'esc' close");
                 actions.push("'⇥' next");
@@ -128,19 +148,23 @@ impl Bandcamp {
                 actions.push("'↵' submit");
             }
         } else {
-            if matches!(self.auth_state, AuthState::LoggedOut) {
+            if self.auth_state.is_logged_out() {
                 actions.push("'l' login");
+            } else if self.auth_state.is_logged_in() {
+                actions.push("'r' refresh");
             }
 
-            actions.push("'↑/↓' select album");
-            actions.push("'↵' play album");
+            if !self.collection.is_empty() {
+                actions.push("'↑/↓' select album");
+                actions.push("'↵' play album");
+            }
         }
 
         actions
     }
 
     pub fn handle_key_event(&mut self, key: crossterm::event::KeyEvent) -> Option<Action> {
-        if matches!(self.auth_state, AuthState::LoggingIn) {
+        if self.auth_state.is_logging_in() {
             // If we're processing an auth request, we probably ignore
             // key presses (until we think of something better to do)
             return None;
@@ -149,14 +173,32 @@ impl Bandcamp {
         if let Some(login_modal) = &mut self.login_modal {
             if let Some(command) = login_modal.handle_key_event(key) {
                 match command {
-                    crate::login_modal::Action::Close => {
+                    login_modal::Action::Close => {
                         self.login_modal = None;
                     }
-                    crate::login_modal::Action::Submit(credentials) => {
-                        // Set auth state to LoggingIn
-                        // Kick off login
-                        //
-                        todo!("kick off login and return Action::None")
+                    login_modal::Action::Submit(credentials) => {
+                        self.auth_state = AuthState::LoggingIn;
+
+                        let mpsc_tx = self.mpsc_tx.clone();
+
+                        thread::spawn(move || {
+                            let bandcamp_client_result = bandcamp::api::login(credentials);
+
+                            match bandcamp_client_result {
+                                Ok(OAuthResponse {
+                                    access_token,
+                                    refresh_token,
+                                }) => {
+                                    let event: crate::events::Event = AuthSuccessful {
+                                        access_token: access_token.into(),
+                                        refresh_token: refresh_token.into(),
+                                    };
+
+                                    let _ = mpsc_tx.send(event);
+                                }
+                                Err(_) => {} // TODO: report failures
+                            }
+                        });
                     }
                 }
             }
@@ -194,9 +236,49 @@ impl Bandcamp {
                     }
                 }
             }
+            KeyCode::Char('r') => {
+                todo!("re-acquire collection");
+
+                // kick off thread to write the collection to a tmp file
+                //   publish event that collection is written
+                // catch event that it was written
+                //   re-parse the collection file and
+            }
             KeyCode::Char('d') => todo!("download all that aren't downloaded"),
             KeyCode::Char('l') => {
+                // TODO: do we need to disable this option if we're properly authenticated?
+                // If not, should we still display the option in the actions at the bottom?
                 self.login_modal = Some(LoginModal::new());
+
+                if let Ok(refresh_token) = secrets::retrieve("bandcamp_refresh_token") {
+                    self.auth_state = AuthState::LoggingIn;
+
+                    self.spinner = Some(Spinner::new(10));
+
+                    let mpsc_tx = self.mpsc_tx.clone();
+
+                    thread::spawn(move || {
+                        // TODO: remove this when done testing spinner
+                        thread::sleep(Duration::from_secs(5));
+
+                        let bandcamp_client_result = bandcamp::api::refresh(refresh_token);
+
+                        match bandcamp_client_result {
+                            Ok(OAuthResponse {
+                                access_token,
+                                refresh_token,
+                            }) => {
+                                let event: crate::events::Event = AuthSuccessful {
+                                    access_token: access_token.into(),
+                                    refresh_token: refresh_token.into(),
+                                };
+
+                                let _ = mpsc_tx.send(event);
+                            }
+                            Err(_) => {} // TODO: report failures
+                        }
+                    });
+                }
             }
             _ => {}
         }
@@ -227,13 +309,14 @@ impl Bandcamp {
         }
     }
 
-    // TODO: should return true if the login modal is open or processing
     pub fn captures_input(&self) -> bool {
         self.login_modal.is_some()
     }
 
     pub fn tick(&mut self) {
-        // TODO: if we're logging in, tick the spinner
+        if let Some(spinner) = &mut self.spinner {
+            spinner.tick();
+        }
     }
 
     // TODO: explore an alternative rendering paradigm where cursor_position
@@ -242,6 +325,22 @@ impl Bandcamp {
         self.login_modal
             .as_ref()
             .and_then(|login_modal| login_modal.cursor_position())
+    }
+
+    pub fn init_client(
+        &mut self,
+        access_token: OAuthToken,
+        refresh_token: OAuthToken,
+    ) -> Result<()> {
+        secrets::store("bandcamp_refresh_token", &refresh_token.0)?;
+
+        let client = BandcampClient::from_tokens(access_token.0, refresh_token.0)?;
+        self.auth_state = AuthState::Authenticated(client);
+
+        self.login_modal = None;
+        self.spinner = None;
+
+        Ok(())
     }
 }
 
@@ -274,7 +373,7 @@ fn to_file_path(album: &Item, track: &Track) -> PathBuf {
     band_name.retain(filename_safe_char);
     let mut album_title = album.title.clone();
     album_title.retain(filename_safe_char);
-    // TODO: download path should definitely be partially built by some safe absolute path, (and hopefully) configurable
+    // TODO: download path should partially built with a safe, absolute, and (hopefully) configurable path.
     let mut path = PathBuf::from(format!("./bandcamp/{band_name}/{album_title}"));
 
     let mut track_title = track.title.clone();
@@ -282,27 +381,6 @@ fn to_file_path(album: &Item, track: &Track) -> PathBuf {
     path.push(format!("{:02} - {track_title}.mp3", track.track_number));
     path
 }
-
-// TODO: remove this once login modal is built
-// fn login() -> Result<(BandcampClient, RefreshToken)> {
-//     let mut client = None;
-//     while client.is_none() {
-//         println!("Bandcamp username:");
-//         let mut input = String::new();
-//         std::io::stdin().read_line(&mut input)?;
-//         let username = input.trim_end().to_owned();
-
-//         println!("Password:");
-//         let password = rpassword::read_password()?;
-
-//         match BandcampClient::from_credentials(&username, &password) {
-//             Ok(c) => client = Some(c),
-//             Err(err) => println!("{err:?}"),
-//         }
-//     }
-
-//     Ok(client.unwrap())
-// }
 
 // TODO: remove this once collection refresh mechanism is built
 // fn cache_collection(
@@ -320,22 +398,6 @@ fn to_file_path(album: &Item, track: &Track) -> PathBuf {
 
 //     Ok(items)
 // }
-
-// TODO: remove all this once login and re-auth has been built
-// const REFRESH_TOKEN_KEY: &str = "bandcamp-refresh-token";
-// let (bandcamp_client, refresh_token) = {
-//     if let Ok(token) = secrets::retrieve(REFRESH_TOKEN_KEY) {
-//         match BandcampClient::from_refresh_token(&token) {
-//             Ok(bandcamp_client) => bandcamp_client,
-//             Err(_) => login()?,
-//         }
-//     } else {
-//         login()?
-//     }
-// };
-
-// secrets::store(REFRESH_TOKEN_KEY, refresh_token.as_ref())?;
-// let collection_path = PathBuf::from_str("collection.jsonl")?;
 
 impl Widget for &mut Bandcamp {
     fn render(self, area: ratatui::prelude::Rect, buf: &mut ratatui::prelude::Buffer) {
@@ -369,8 +431,11 @@ impl Widget for &mut Bandcamp {
             );
         }
 
-        if matches!(self.auth_state, AuthState::LoggingIn) {
-            // TODO: if logging in, render spinner
+        if let Some(spinner) = &self.spinner {
+            spinner.render(
+                area.centered(Constraint::Length(12), Constraint::Length(3)),
+                buf,
+            );
         }
     }
 }
